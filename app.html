@@ -85,6 +85,7 @@ li a,li button{padding:6px 14px;border-radius:10px;background:#ffffff18;color:#f
 @media(max-width:600px){.title{flex-wrap:wrap}}
 #msg{text-align:center;color:#9ca0c3;margin-top:16px;font-size:14px}
 @media(max-width:700px){.modes{grid-template-columns:repeat(2,1fr)}}
+#stop{flex:1;padding:15px 8px;font-size:17px;font-weight:800;white-space:nowrap;border-radius:16px;color:#fff;background:#e5484d}#stop[hidden],.bar button.off{display:none}
 </style></head><body>
 <main>
 <div class="title"><h1>✦ BV_KOREA TOTAL CONVERTER</h1>
@@ -114,7 +115,7 @@ li a,li button{padding:6px 14px;border-radius:10px;background:#ffffff18;color:#f
 </section><section class="right">
 <button id="rename">✏️ 전체 이름 바꾸기</button>
 <ul id="list"></ul>
-<div class="bar"><button id="go">변환 시작</button><button id="saveall">📁 전체 저장</button><button id="clear">비우기</button><button id="quit" hidden>종료</button></div>
+<div class="bar"><button id="go">변환 시작</button><button id="stop" hidden>⏹ 중지</button><button id="saveall">📁 전체 저장</button><button id="clear">비우기</button><button id="quit" hidden>종료</button></div>
 <p id="msg">변환 후 저장하지 않고 창을 닫으면 결과가 사라집니다.</p>
 </section></div></main>
 <script>
@@ -125,12 +126,16 @@ const CORE="https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm";
 const AUDIO_MP3=["-vn","-c:a","libmp3lame","-b:a","192k"],AUDIO_WAV=["-vn","-c:a","pcm_s16le"];
 const VIDEO_MP4=["-c:v","libx264","-preset","veryfast","-crf","23","-pix_fmt","yuv420p","-vf","scale=trunc(iw/2)*2:trunc(ih/2)*2","-c:a","aac","-b:a","192k","-movflags","+faststart"];
 const results=new Map();
-let ff=null,loading=null,logs=[],cover=null;
+let ff=null,loading=null,logs=[],cover=null,stopped=false;
+// 중지: 엔진을 바로 끄고, 다음 변환 때 다시 불러온다
+const checkStop=()=>{if(stopped)throw Error("중지했습니다")};
+function stop(){stopped=true;if(ff){try{ff.terminate()}catch(e){}}ff=null;loading=null}
 const say=t=>{const m=document.getElementById("msg");if(m)m.textContent=t};
 function engine(){
   return loading||(loading=(async()=>{
     say("변환 엔진을 불러오는 중입니다 (처음 한 번, 약 30MB)…");
     const {FFmpeg}=await import(LIB+"/index.js");
+    checkStop();
     ff=new FFmpeg();
     ff.on("log",e=>logs.push(e.message));
     ff.on("progress",e=>{if(e.progress>0&&e.progress<=1)say(`변환 중… ${Math.round(e.progress*100)}%`)});
@@ -172,7 +177,9 @@ function shortsArgs(src,style,start,length){
 }
 function unique(stem,e){let n=stem+e,i=1;while(results.has(n))n=`${stem} (${i++})${e}`;return n}
 async function convert(q,file){
+  stopped=false;
   await engine();
+  checkStop();
   const mode=q.get("mode"),src="input"+ext(file.name),out="output."+mode.split("-")[1];
   let img=null;
   try{
@@ -203,6 +210,7 @@ async function convert(q,file){
         args=[...cut,...args,"-af",`afade=t=in:d=0.5,afade=t=out:st=${Math.max(0,end-1)}:d=1`];
       }
     }
+    checkStop();
     logs=[];
     if(await ff.exec([...args,out])!==0)throw Error("변환 실패: "+logs.slice(-3).join(" "));
     const data=await ff.readFile(out);
@@ -210,7 +218,7 @@ async function convert(q,file){
     results.set(name,new Blob([data]));
     return {name,size:data.length,climax,hl};
   }finally{
-    for(const f of [src,out,img])if(f)await ff.deleteFile(f).catch(()=>{});
+    if(ff&&!stopped)for(const f of [src,out,img])if(f)await ff.deleteFile(f).catch(()=>{});
   }
 }
 const clean=(t,fallback)=>String(t||"").replace(/[\\/:*?"<>|\x00-\x1f]/g," ").replace(/\s+/g," ").trim().slice(0,100).replace(/[. ]+$/,"")||fallback;
@@ -242,6 +250,7 @@ window.fetch=async(url,opt={})=>{
   const u=new URL(url,"http://local");
   const reply=(body,ok=true)=>({ok,json:async()=>body});
   try{
+    if(u.pathname==="/stop"){stop();return reply({ok:true})}
     if(u.pathname==="/status")return reply({ffmpeg:true});
     if(u.pathname==="/cover"){cover={ext:ext(u.searchParams.get("name")),data:await bytes(opt.body)};return reply({ok:true})}
     if(u.pathname==="/convert")return reply(await convert(u.searchParams,opt.body));
@@ -260,7 +269,7 @@ const INPUT={"any-mp3":[...AUDIO,...VIDEO],"any-wav":[...AUDIO,...VIDEO],"any-mp
 let style="blur",auto="0",hl=false;
 const useClimax=()=>mode==="short-mp4"?auto==="2":mode!=="any-mp4"&&hl;
 let cover=null;
-let mode=MODES[0][0],items=[],busy=false;
+let mode=MODES[0][0],items=[],busy=false,running=false,halt=false;
 const ext=()=>"."+mode.split("-")[1];  // 결과 확장자
 const size=n=>n<1048576?(n/1024).toFixed(0)+" KB":(n/1048576).toFixed(1)+" MB";
 function el(tag,props){return Object.assign(document.createElement(tag),props)}
@@ -296,6 +305,8 @@ function render(){
   $("rename").hidden=!items.length;$("rename").disabled=busy;
   $("saveall").disabled=busy||!items.some(i=>i.out);
   $("go").textContent=busy?"변환 중…":"변환 시작";
+  $("stop").hidden=!running;$("stop").disabled=halt;
+  for(const id of ["go","saveall","clear"])$(id).classList.toggle("off",running);  // 변환 중에는 중지 버튼만 크게
 }
 function add(files){
   if(busy)return;
@@ -411,18 +422,25 @@ $("coverpick").onchange=async e=>{
 };
 $("clear").onclick=()=>{items=[];$("msg").textContent="";render()};
 $("go").onclick=async()=>{
-  busy=true;let ok=0,fail=0;
+  busy=true;running=true;halt=false;let ok=0,fail=0;
   for(const it of items){
+    if(halt)break;
     if(it.state==="ok")continue;
     it.state="busy";it.note="변환 중";render();
     try{
       const r=await fetch(`/convert?mode=${mode}&cover=${cover?1:0}&style=${style}&start=${sec("start")}&len=${sec("len")}&auto=${auto==="1"?1:0}&climax=${useClimax()?1:0}&hl=${sec("hl")||40}&name=${encodeURIComponent(it.file.name)}`,{method:"POST",headers:{"X-Converter":"1"},body:it.file});
       const d=await r.json();if(!r.ok)throw Error(d.error);
       it.state="ok";it.out=d.name;it.note="완료 · "+(d.climax!=null?`${clock(d.climax)}부터 ${d.hl}초 · `:"")+size(d.size);ok++;
-    }catch(e){it.state="err";it.note=e.message;fail++}
+    }catch(e){
+      if(halt){it.state="";it.note=size(it.file.size)}else{it.state="err";it.note=e.message;fail++}
+    }
     render();
   }
-  busy=false;$("msg").textContent=`성공 ${ok}개 · 실패 ${fail}개`;render();
+  busy=false;running=false;$("msg").textContent=halt?`중지했습니다. 완료 ${ok}개`:`성공 ${ok}개 · 실패 ${fail}개`;halt=false;render();
+};
+$("stop").onclick=async()=>{
+  halt=true;$("msg").textContent="중지하는 중…";render();
+  await fetch("/stop",{method:"POST",headers:{"X-Converter":"1"}});
 };
 $("quit").onclick=async()=>{
   if(!confirm("프로그램을 종료할까요?"))return;
