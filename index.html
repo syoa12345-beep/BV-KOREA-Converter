@@ -20,4 +20,14 @@ img{width:100%;border-radius:16px;border:1px solid #ffffff22}a{color:#6ee7f9}sma
 <h2>안내</h2><ul><li>서명되지 않은 프로그램이라 Windows 보안 경고가 나올 수 있습니다. 출처를 확인한 뒤 실행 여부를 결정하세요.</li><li>저작권이 있는 파일은 권리 범위 안에서 사용하세요.</li></ul>
 <h2 id="license">오픈소스</h2><small>이 프로그램은 <a href="https://ffmpeg.org">FFmpeg</a>(GPL)를 포함합니다. <a href="https://www.gnu.org/licenses/gpl-3.0.html">GPL v3 전문</a> · <a href="https://www.gyan.dev/ffmpeg/builds/">FFmpeg 빌드 및 소스 안내</a></small>
 <p style="text-align:center"><a href="https://www.youtube.com/@BV_korea">🏠 BV_KOREA</a></p>
-</main></body></html>
+</main><script>
+/* BV KOREA 옆 주소 복사 버튼 */
+(function(){
+  const brand=document.querySelector('a[href="https://syoa12345-beep.github.io/BV-KOREA-Website/"][style*="letter-spacing"]');if(!brand)return;
+  const b=document.createElement('button');b.type='button';b.textContent='🔗 주소 복사';b.setAttribute('data-copy-url','');
+  b.style.cssText='margin:0 auto 0 12px;padding:6px 12px;border-radius:999px;border:1px solid #3a4a66;background:#172033;color:#edf3fb;font-size:12px;font-weight:700;letter-spacing:0;cursor:pointer;white-space:nowrap;vertical-align:middle';
+  b.onclick=async()=>{const u=location.href;try{await navigator.clipboard.writeText(u)}catch(e){const t=document.createElement('textarea');t.value=u;document.body.appendChild(t);t.select();const ok=document.execCommand('copy');t.remove();if(!ok){prompt('아래 주소를 길게 눌러 복사하세요',u);return}}b.textContent='✔ 복사됨';setTimeout(()=>b.textContent='🔗 주소 복사',1500)};
+  brand.insertAdjacentElement('afterend',b);
+})();
+</script>
+</body></html>
